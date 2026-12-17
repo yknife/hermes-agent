@@ -393,6 +393,7 @@ export interface Media {
 }
 
 export interface MediaFilters {
+  author: string
   keyword: string
   month: string
   platform: string

@@ -99,8 +99,8 @@ export function LibraryView({
   const [analysisModelPickerOpen, setAnalysisModelPickerOpen] = useState(false)
   const [analysisSelectionMediaId, setAnalysisSelectionMediaId] = useState<null | string>(null)
   const player = useRef<HTMLVideoElement>(null)
-  const [filters, setFilters] = useState<MediaFilters>({ keyword: '', month: '', platform: '' })
-  const filtered = Boolean(filters.keyword || filters.month || filters.platform)
+  const [filters, setFilters] = useState<MediaFilters>({ author: '', keyword: '', month: '', platform: '' })
+  const filtered = Object.values(filters).some(Boolean)
   const media = useMediaPage(page, filters)
   const choices = useMediaPage(questionPage, filters, questionDialogOpen)
   const activeMediaId = selected ?? media.data?.items[0]?.id ?? null

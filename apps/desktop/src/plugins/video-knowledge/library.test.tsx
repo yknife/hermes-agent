@@ -59,7 +59,7 @@ it('combines filters, resets pagination and removes tags independently', async (
     unobserve = vi.fn()
     disconnect = vi.fn()
   })
-  vi.mocked(api.fetchMediaFilters).mockResolvedValue({ months: ['2026-11'], platforms: ['bilibili'] })
+  vi.mocked(api.fetchMediaFilters).mockResolvedValue({ authors: ['小明-频道', 'AliceStudio'], months: ['2026-11'], platforms: ['bilibili'] })
   const client = renderLibrary()
   fireEvent.click(await screen.findByText('下一页'))
   await screen.findByText('2 / 3')
@@ -68,15 +68,36 @@ it('combines filters, resets pagination and removes tags independently', async (
   await screen.findByText('1 / 3')
   expect(screen.getByLabelText('搜索视频标题或作者')).toBe(search)
   fireEvent.click(screen.getByLabelText('筛选视频'))
-  fireEvent.change(await screen.findByLabelText('入库月份'), { target: { value: '2026-11' } })
-  fireEvent.change(screen.getByLabelText('来源平台'), { target: { value: 'bilibili' } })
+  fireEvent.click(await screen.findByLabelText('作者'))
+  const authorSearch = await screen.findByLabelText('搜索作者')
+  const calls = vi.mocked(api.fetchMediaPage).mock.calls.length
+  fireEvent.change(authorSearch, { target: { value: ' STUDIO ' } })
+  expect(screen.getByText('AliceStudio')).toBeTruthy()
+  expect(screen.queryByText('小明-频道')).toBeNull()
+  fireEvent.change(authorSearch, { target: { value: '无匹配' } })
+  expect(screen.getByText('没有匹配的作者')).toBeTruthy()
+  fireEvent.change(authorSearch, { target: { value: '频道' } })
+  expect(api.fetchMediaPage).toHaveBeenCalledTimes(calls)
+  fireEvent.click(screen.getByText('小明-频道'))
+  fireEvent.click(screen.getByLabelText('作者'))
+  expect((screen.getByLabelText('搜索作者') as HTMLInputElement).value).toBe('')
+  fireEvent.keyDown(screen.getByLabelText('搜索作者'), { key: 'Escape' })
+  fireEvent.click(screen.getByRole('button', { name: '入库月份' }))
+  expect(screen.queryByLabelText('搜索作者')).toBeNull()
+  fireEvent.click(screen.getByText('2026年11月'))
+  fireEvent.click(screen.getByRole('button', { name: '来源平台' }))
+  fireEvent.click(screen.getByText('哔哩哔哩'))
   await waitFor(() => expect(api.fetchMediaPage).toHaveBeenLastCalledWith(1, {
-    keyword: '教程', month: '2026-11', platform: 'bilibili'
+    author: '小明-频道', keyword: '教程', month: '2026-11', platform: 'bilibili'
   }))
   fireEvent.keyDown(screen.getByLabelText('来源平台'), { key: 'Escape' })
   fireEvent.click(await screen.findByLabelText('移除2026年11月'))
   await waitFor(() => expect(api.fetchMediaPage).toHaveBeenLastCalledWith(1, {
-    keyword: '教程', month: '', platform: 'bilibili'
+    author: '小明-频道', keyword: '教程', month: '', platform: 'bilibili'
+  }))
+  fireEvent.click(screen.getByLabelText('移除小明-频道'))
+  await waitFor(() => expect(api.fetchMediaPage).toHaveBeenLastCalledWith(1, {
+    author: '', keyword: '教程', month: '', platform: 'bilibili'
   }))
   client.clear()
 })

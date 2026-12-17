@@ -59,6 +59,7 @@ async def test_desktop_media_pages_include_older_videos(tmp_path: Path) -> None:
                 )
             )
             await session.flush()
+            authors = {0: "TestAuthor", 1: " Other ", 2: "Other", 3: "   "}
             for i in range(101):
                 session.add(
                     MediaItem(
@@ -66,7 +67,7 @@ async def test_desktop_media_pages_include_older_videos(tmp_path: Path) -> None:
                         source_id="src",
                         external_id=str(i),
                         title="100%_归档" if i == 0 else str(i),
-                        author="TestAuthor" if i == 0 else None,
+                        author=authors.get(i),
                         created_at=datetime(
                             2024 if i == 0 else 2025, 1, 15, tzinfo=UTC
                         ),
@@ -84,14 +85,23 @@ async def test_desktop_media_pages_include_older_videos(tmp_path: Path) -> None:
         assert ids == [f"media_{i:03}" for i in reversed(range(101))]
         options = await controller.dispatch("GET", "/media/filters")
         assert options.body == {
+            "authors": ["Other", "TestAuthor"],
             "months": ["2025-01", "2024-01"],
             "platforms": ["example"],
         }
+        by_author = await controller.dispatch(
+            "GET",
+            "/media/page",
+            query={"author": "Other", "page_size": "1", "page": "2"},
+        )
+        assert by_author.body["total"] == 2
+        assert by_author.body["items"][0]["id"] == "media_001"
         for keyword in ("testauthor", "%_", "归档"):
             filtered = await controller.dispatch(
                 "GET",
                 "/media/page",
                 query={
+                    "author": "TestAuthor",
                     "keyword": keyword,
                     "month": "2024-01",
                     "platform": "example",
@@ -100,6 +110,8 @@ async def test_desktop_media_pages_include_older_videos(tmp_path: Path) -> None:
             assert filtered.body["total"] == 1
             assert filtered.body["items"][0]["id"] == "media_000"
         for query in (
+            {"author": "Test"},
+            {"author": "Other", "month": "2024-01"},
             {"platform": "other"},
             {"month": "2025-01", "keyword": "testauthor"},
             {"keyword": "%missing"},

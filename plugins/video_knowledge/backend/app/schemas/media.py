@@ -252,11 +252,13 @@ class MediaRead(BaseModel):
 
 
 class MediaFilterOptions(BaseModel):
+    authors: list[str]
     months: list[str]
     platforms: list[str]
 
 
 class MediaPageQuery(BaseModel):
+    author: str | None = None
     keyword: str = Field(default="", max_length=200)
     month: str | None = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     platform: str | None = Field(default=None, max_length=64)

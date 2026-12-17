@@ -129,7 +129,7 @@ export const fetchJobEvents = (jobId: string) => call<JobEvent[]>(`/jobs/${encod
 export const jobAction = (jobId: string, action: 'cancel' | 'pause' | 'resume' | 'retry') =>
   call<Job>(`/jobs/${encodeURIComponent(jobId)}/${action}`, { method: 'POST' })
 export const fetchMedia = () => call<Media[]>('/media')
-export const fetchMediaFilters = () => call<{ months: string[]; platforms: string[] }>('/media/filters')
+export const fetchMediaFilters = () => call<{ authors: string[]; months: string[]; platforms: string[] }>('/media/filters')
 
 export const fetchMediaPage = (page: number, filters: MediaFilters) => {
   const params = new URLSearchParams({ page: String(page), page_size: '50' })

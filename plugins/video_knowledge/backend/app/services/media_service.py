@@ -797,7 +797,18 @@ class MediaService:
                 .distinct()
                 .order_by(Source.platform)
             )
-            return {"months": list(months), "platforms": list(platforms)}
+            author = func.trim(MediaItem.author)
+            authors = await session.scalars(
+                select(author)
+                .where(author != "")
+                .distinct()
+                .order_by(author.collate("NOCASE"))
+            )
+            return {
+                "months": list(months),
+                "platforms": list(platforms),
+                "authors": list(authors),
+            }
 
     async def media_page(
         self,
@@ -805,6 +816,7 @@ class MediaService:
         page_size: int,
         *,
         keyword: str = "",
+        author: str | None = None,
         month: str | None = None,
         platform: str | None = None,
     ) -> tuple[list[tuple[MediaItem, list[MediaAsset]]], int, int]:
@@ -816,6 +828,8 @@ class MediaService:
                     MediaItem.author.icontains(term, autoescape=True),
                 )
             )
+        if author and author.strip():
+            statement = statement.where(func.trim(MediaItem.author) == author.strip())
         if month:
             statement = statement.where(self._local_month() == month)
         if platform:
