@@ -297,6 +297,10 @@ def _raise_for_failure(stderr: str) -> None:
         raise MediaToolError(
             "视频平台未返回可解析的页面数据，请检查 Cookies 或稍后重试"
         )
+    if "the page needs to be reloaded" in value:
+        raise MediaToolError(
+            "视频平台要求重新加载页面，可能因 yt-dlp 版本过旧、Cookies 失效或代理出口受限，请更新 yt-dlp 或检查 Cookies/代理后重试"
+        )
     raise MediaToolError("媒体工具执行失败")
 
 

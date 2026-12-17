@@ -120,7 +120,7 @@ dependencies = [
   "alembic==1.19.1",
   "SQLAlchemy[asyncio]==2.0.52",
   "pydantic-settings==2.15.0",
-  "yt-dlp==2026.7.4",
+  "yt-dlp==2026.12.12",
   "streamget==4.0.9",
   "faster-whisper==1.2.1",
   # faster-whisper/ctranslate2 wheels do not declare NVIDIA's Windows CUDA

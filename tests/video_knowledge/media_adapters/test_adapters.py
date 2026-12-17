@@ -243,6 +243,11 @@ async def test_probe_uses_argument_list_and_maps_metadata() -> None:
             "人机验证",
         ),
         ("Unable to extract initial state", MediaToolError, "页面数据"),
+        (
+            "ERROR: [youtube] V9fD-CzXNsU: The page needs to be reloaded.",
+            MediaToolError,
+            "重新加载页面",
+        ),
     ],
 )
 async def test_bilibili_fallback_errors_have_safe_actionable_messages(
