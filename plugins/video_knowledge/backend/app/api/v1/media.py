@@ -7,7 +7,13 @@ from plugins.video_knowledge.backend.app.api.deps import get_database
 from plugins.video_knowledge.backend.app.domain.errors import TranscriptNotFoundError
 from plugins.video_knowledge.backend.app.infrastructure.db.session import Database
 from plugins.video_knowledge.backend.app.schemas.jobs import JobRead
-from plugins.video_knowledge.backend.app.schemas.media import MediaDeleteRead, MediaRead
+from plugins.video_knowledge.backend.app.schemas.media import (
+    MediaDeleteRead,
+    MediaFilterOptions,
+    MediaPageQuery,
+    MediaPageRead,
+    MediaRead,
+)
 from plugins.video_knowledge.backend.app.schemas.transcripts import (
     TranscriptRead,
     TranscriptSearchResult,
@@ -31,6 +37,32 @@ async def list_media(
         database, request.app.state.settings.storage_root
     ).list_media()
     return [MediaRead.from_orm_media(item, assets) for item, assets in values]
+
+
+@router.get("/filters")
+async def media_filters(
+    request: Request,
+    database: Annotated[Database, Depends(get_database)],
+) -> MediaFilterOptions:
+    service = MediaService(database, request.app.state.settings.storage_root)
+    return MediaFilterOptions(**await service.media_filter_options())
+
+
+@router.get("/page")
+async def media_page(
+    request: Request,
+    database: Annotated[Database, Depends(get_database)],
+    params: Annotated[MediaPageQuery, Query()],
+) -> MediaPageRead:
+    rows, total, page = await MediaService(
+        database, request.app.state.settings.storage_root
+    ).media_page(**params.model_dump())
+    return MediaPageRead(
+        items=[MediaRead.from_orm_media(*row) for row in rows],
+        total=total,
+        page=page,
+        page_size=params.page_size,
+    )
 
 
 @router.get("/{media_id}", response_model=MediaRead)

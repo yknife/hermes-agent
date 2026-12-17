@@ -19,6 +19,8 @@ import type {
   LocalIngestOptions,
   Media,
   MediaDeleteResult,
+  MediaFilters,
+  MediaPage,
   MessagingQuotaSettings,
   PlaybackInfo,
   Probe,
@@ -127,6 +129,20 @@ export const fetchJobEvents = (jobId: string) => call<JobEvent[]>(`/jobs/${encod
 export const jobAction = (jobId: string, action: 'cancel' | 'pause' | 'resume' | 'retry') =>
   call<Job>(`/jobs/${encodeURIComponent(jobId)}/${action}`, { method: 'POST' })
 export const fetchMedia = () => call<Media[]>('/media')
+export const fetchMediaFilters = () => call<{ months: string[]; platforms: string[] }>('/media/filters')
+
+export const fetchMediaPage = (page: number, filters: MediaFilters) => {
+  const params = new URLSearchParams({ page: String(page), page_size: '50' })
+
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) {
+      params.set(key, value)
+    }
+  }
+
+  return call<MediaPage>(`/media/page?${params}`)
+}
+
 export const fetchMediaItem = (mediaId: string) => call<Media>(`/media/${encodeURIComponent(mediaId)}`)
 export const deleteMedia = (mediaId: string) =>
   call<MediaDeleteResult>(`/media/${encodeURIComponent(mediaId)}`, { method: 'DELETE' })

@@ -32,7 +32,8 @@ import {
   deleteMedia,
   fetchJobs,
   fetchKnowledge,
-  fetchMedia,
+  fetchMediaItem,
+  fetchMediaPage,
   fetchPlayback,
   fetchTranscript,
   mediaPlaybackUrl,
@@ -42,8 +43,38 @@ import {
 import { stageMediaChatContext, stageMediaCollectionChatContext } from './chat-context'
 import { durationLabel, errorMessage, fileSize, readableContent, timestamp } from './format'
 import { buildKnowledgeTimeline } from './knowledge-timeline'
-import type { Media } from './types'
+import { MediaFilterBar } from './media-filter-bar'
+import type { Media, MediaFilters, MediaPage } from './types'
 import { WikiMediaStatus } from './wiki'
+
+function MediaPagination({ data, onChange }: { data?: MediaPage; onChange: (page: number) => void }) {
+  if (!data || data.total <= data.page_size) {
+    return null
+  }
+
+  const pages = Math.ceil(data.total / data.page_size)
+
+  return (
+    <div className="flex shrink-0 items-center justify-between border-t border-(--ui-stroke-secondary) px-2 py-2">
+      <Button disabled={data.page <= 1} onClick={() => onChange(data.page - 1)} size="xs" variant="ghost">
+        上一页
+      </Button>
+      <span className="text-xs text-muted-foreground">{data.page} / {pages}</span>
+      <Button disabled={data.page >= pages} onClick={() => onChange(data.page + 1)} size="xs" variant="ghost">
+        下一页
+      </Button>
+    </div>
+  )
+}
+
+function useMediaPage(page: number, filters: MediaFilters, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ['video-knowledge', 'media', page, filters],
+    queryFn: () => fetchMediaPage(page, filters),
+    refetchInterval: 5_000
+  })
+}
 
 export function LibraryView({
   initialMediaId,
@@ -60,15 +91,34 @@ export function LibraryView({
   const [currentMs, setCurrentMs] = useState(0)
   const [knowledgeView, setKnowledgeView] = useState<'categories' | 'timeline'>('timeline')
   const [questionDialogOpen, setQuestionDialogOpen] = useState(false)
-  const [questionMediaIds, setQuestionMediaIds] = useState<Set<string>>(new Set())
+  const [questionMedia, setQuestionMedia] = useState(new Map<string, string>())
+  const [page, setPage] = useState(1)
+  const [questionPage, setQuestionPage] = useState(1)
   const [playerExpanded, setPlayerExpanded] = useState(false)
   const [analysisSelection, setAnalysisSelection] = useState<null | { model: string; provider: string }>(null)
   const [analysisModelPickerOpen, setAnalysisModelPickerOpen] = useState(false)
   const [analysisSelectionMediaId, setAnalysisSelectionMediaId] = useState<null | string>(null)
   const player = useRef<HTMLVideoElement>(null)
-  const media = useQuery({ queryKey: ['video-knowledge', 'media'], queryFn: fetchMedia, refetchInterval: 5_000 })
-  const activeMediaId = selected ?? media.data?.[0]?.id ?? null
-  const activeMedia = media.data?.find(item => item.id === activeMediaId) ?? null
+  const [filters, setFilters] = useState<MediaFilters>({ keyword: '', month: '', platform: '' })
+  const filtered = Boolean(filters.keyword || filters.month || filters.platform)
+  const media = useMediaPage(page, filters)
+  const choices = useMediaPage(questionPage, filters, questionDialogOpen)
+  const activeMediaId = selected ?? media.data?.items[0]?.id ?? null
+  const listed = media.data?.items.find(item => item.id === activeMediaId)
+
+  const detail = useQuery({
+    enabled: Boolean(selected && !listed),
+    queryKey: ['video-knowledge', 'media-item', selected],
+    queryFn: () => fetchMediaItem(selected!)
+  })
+
+  const activeMedia = listed ?? (selected ? detail.data : null)
+
+  useEffect(() => {
+    if (media.data && media.data.page !== page) {
+      setPage(media.data.page)
+    }
+  }, [media.data, page])
 
   useEffect(() => {
     setPlayerExpanded(false)
@@ -202,6 +252,18 @@ export function LibraryView({
       queryClient.setQueryData<Media[]>(['video-knowledge', 'media'], current =>
         current?.filter(item => item.id !== deletedMediaId)
       )
+      queryClient.setQueryData<MediaPage>(['video-knowledge', 'media', page, filters], current =>
+        current && {
+          ...current,
+          items: current.items.filter(item => item.id !== deletedMediaId),
+          total: current.total - 1
+        }
+      )
+
+      if (media.data?.items.length === 1 && page > 1) {
+        setPage(page - 1)
+      }
+
       setSelected(null)
       setQuery('')
       setCurrentMs(0)
@@ -234,20 +296,17 @@ export function LibraryView({
     void player.current.play()
   }
 
-  if (media.isLoading) {
-    return <Loader className="m-auto" />
-  }
-
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(14rem,0.65fr)_minmax(28rem,1.7fr)]">
-      <aside className="min-h-0 border-r border-(--ui-stroke-secondary)">
+      <aside className="flex min-h-0 flex-col border-r border-(--ui-stroke-secondary)">
         <div className="flex items-center justify-between px-4 py-3">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">媒体库</h2>
           <div className="flex items-center gap-2">
             <Button
-              disabled={!media.data?.length}
+              disabled={!media.data?.total}
               onClick={() => {
-                setQuestionMediaIds(new Set(activeMediaId ? [activeMediaId] : []))
+                setQuestionPage(page)
+                setQuestionMedia(new Map(activeMedia ? [[activeMedia.id, activeMedia.title]] : []))
                 setQuestionDialogOpen(true)
               }}
               size="xs"
@@ -256,14 +315,32 @@ export function LibraryView({
               <Codicon name="comment-discussion" />
               问知识库
             </Button>
-            <Badge variant="outline">{media.data?.length ?? 0}</Badge>
+            <Badge variant="outline">{media.data?.total ?? '…'}</Badge>
           </div>
         </div>
-        <ScrollArea className="h-[calc(100%-2.75rem)]">
-          {!media.data?.length ? (
-            <EmptyState description="先在“添加内容”中创建视频采集任务。" title="还没有本地媒体" />
+        <MediaFilterBar
+          filters={filters}
+          onChange={next => {
+            setFilters(next)
+            setPage(1)
+            setSelected(null)
+            setCurrentMs(0)
+            setQuery('')
+          }}
+        />
+        <ScrollArea className="min-h-0 flex-1" key={JSON.stringify([page, filters])}>
+          {media.isLoading ? (
+            <Loader className="mx-auto my-4" />
+          ) : media.isError && !media.data ? (
+            <Button onClick={() => void media.refetch()}>媒体库加载失败，点击重试</Button>
+          ) : !media.data?.items.length ? (
+            filtered ? (
+              <EmptyState description="试试其他关键词或移除筛选条件。" title="没有匹配的视频" />
+            ) : (
+              <EmptyState description="先在“添加内容”中创建视频采集任务。" title="还没有本地媒体" />
+            )
           ) : (
-            media.data.map(item => (
+            media.data.items.map(item => (
               <button
                 className={`flex w-full gap-3 border-b border-(--ui-stroke-secondary) p-3 text-left hover:bg-(--chrome-action-hover) ${activeMediaId === item.id ? 'bg-(--ui-bg-quaternary)' : ''}`}
                 key={item.id}
@@ -295,6 +372,15 @@ export function LibraryView({
             ))
           )}
         </ScrollArea>
+        <MediaPagination
+          data={media.data}
+          onChange={next => {
+            setPage(next)
+            setSelected(null)
+            setQuery('')
+            setCurrentMs(0)
+          }}
+        />
       </aside>
 
       <Dialog onOpenChange={setQuestionDialogOpen} open={questionDialogOpen}>
@@ -305,9 +391,11 @@ export function LibraryView({
               Hermes 只会检索本次选择的视频。请选择同一系列或同一主题的内容，至少选择一个。
             </DialogDescription>
           </DialogHeader>
-          <div className="max-h-[50vh] space-y-1 overflow-y-auto rounded-lg border border-(--ui-stroke-secondary) p-2">
-            {media.data?.map(item => {
-              const checked = questionMediaIds.has(item.id)
+          <div className="max-h-[50vh] space-y-1 overflow-y-auto rounded-lg border border-(--ui-stroke-secondary) p-2" key={questionPage}>
+            {choices.isLoading && <Loader />}
+            {choices.isError && <Button onClick={() => void choices.refetch()}>加载失败，点击重试</Button>}
+            {choices.data?.items.map(item => {
+              const checked = questionMedia.has(item.id)
 
               return (
                 <label
@@ -317,12 +405,12 @@ export function LibraryView({
                   <Checkbox
                     checked={checked}
                     onCheckedChange={value => {
-                      setQuestionMediaIds(current => {
-                        const next = new Set(current)
+                      setQuestionMedia(current => {
+                        const next = new Map(current)
 
                         if (value === true) {
                           if (next.size < 50) {
-                            next.add(item.id)
+                            next.set(item.id, item.title)
                           }
                         } else {
                           next.delete(item.id)
@@ -342,19 +430,18 @@ export function LibraryView({
               )
             })}
           </div>
+          <MediaPagination data={choices.data} onChange={setQuestionPage} />
           <DialogFooter>
             <div className="mr-auto self-center text-xs text-muted-foreground">
-              已选择 {questionMediaIds.size} 个视频
+              已选择 {questionMedia.size} 个视频
             </div>
-            <Button onClick={() => setQuestionMediaIds(new Set())} size="sm" variant="ghost">
+            <Button onClick={() => setQuestionMedia(new Map())} size="sm" variant="ghost">
               清空
             </Button>
             <Button
-              disabled={questionMediaIds.size < 1}
+              disabled={questionMedia.size < 1}
               onClick={() => {
-                const selectedMedia = (media.data ?? []).filter(item => questionMediaIds.has(item.id))
-
-                stageMediaCollectionChatContext(selectedMedia.map(item => ({ id: item.id, title: item.title })))
+                stageMediaCollectionChatContext(Array.from(questionMedia, ([id, title]) => ({ id, title })))
                 setQuestionDialogOpen(false)
                 host.newChat()
               }}
@@ -450,7 +537,7 @@ export function LibraryView({
                       className={playerExpanded ? 'h-full w-full object-contain' : 'aspect-video w-full'}
                       controls
                       onLoadedMetadata={event => {
-                        if (initialSeekMs !== null && initialSeekMs !== undefined) {
+                        if (initialMediaId === activeMediaId && initialSeekMs != null) {
                           event.currentTarget.currentTime = initialSeekMs / 1000
                           setCurrentMs(initialSeekMs)
                         }

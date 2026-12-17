@@ -251,6 +251,26 @@ class MediaRead(BaseModel):
         )
 
 
+class MediaFilterOptions(BaseModel):
+    months: list[str]
+    platforms: list[str]
+
+
+class MediaPageQuery(BaseModel):
+    keyword: str = Field(default="", max_length=200)
+    month: str | None = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    platform: str | None = Field(default=None, max_length=64)
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=50, ge=1, le=100)
+
+
+class MediaPageRead(BaseModel):
+    items: list[MediaRead]
+    total: int
+    page: int
+    page_size: int
+
+
 class MediaDeleteRead(BaseModel):
     media_id: str
     deleted_asset_count: int

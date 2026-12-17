@@ -392,6 +392,19 @@ export interface Media {
   assets: MediaAsset[]
 }
 
+export interface MediaFilters {
+  keyword: string
+  month: string
+  platform: string
+}
+
+export interface MediaPage {
+  items: Media[]
+  page: number
+  page_size: number
+  total: number
+}
+
 export interface MediaDeleteResult {
   media_id: string
   deleted_asset_count: number

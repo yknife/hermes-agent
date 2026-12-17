@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from plugins.video_knowledge.backend.app.domain.enums import (
     JobStatus,
@@ -778,26 +779,84 @@ class MediaService:
         self, limit: int = 100
     ) -> list[tuple[MediaItem, list[MediaAsset]]]:
         async with self.database.session() as session:
-            items = list(
-                (
-                    await session.scalars(
-                        select(MediaItem)
-                        .order_by(MediaItem.created_at.desc())
-                        .limit(limit)
-                    )
-                ).all()
+            return await self._media_rows(session, select(MediaItem), limit, 0)
+
+    @staticmethod
+    def _local_month():
+        return func.strftime("%Y-%m", MediaItem.created_at, "localtime")
+
+    async def media_filter_options(self) -> dict[str, list[str]]:
+        async with self.database.session() as session:
+            month = self._local_month()
+            months = await session.scalars(
+                select(month).distinct().order_by(month.desc())
             )
-            result = []
-            for item in items:
-                assets = list(
-                    (
-                        await session.scalars(
-                            select(MediaAsset).where(MediaAsset.media_id == item.id)
-                        )
-                    ).all()
+            platforms = await session.scalars(
+                select(Source.platform)
+                .join(MediaItem, MediaItem.source_id == Source.id)
+                .distinct()
+                .order_by(Source.platform)
+            )
+            return {"months": list(months), "platforms": list(platforms)}
+
+    async def media_page(
+        self,
+        page: int,
+        page_size: int,
+        *,
+        keyword: str = "",
+        month: str | None = None,
+        platform: str | None = None,
+    ) -> tuple[list[tuple[MediaItem, list[MediaAsset]]], int, int]:
+        statement = select(MediaItem)
+        if term := keyword.strip():
+            statement = statement.where(
+                or_(
+                    MediaItem.title.icontains(term, autoescape=True),
+                    MediaItem.author.icontains(term, autoescape=True),
                 )
-                result.append((item, assets))
-            return result
+            )
+        if month:
+            statement = statement.where(self._local_month() == month)
+        if platform:
+            statement = statement.join(Source, Source.id == MediaItem.source_id).where(
+                Source.platform == platform
+            )
+        async with self.database.session() as session:
+            total = (
+                await session.scalar(
+                    statement.with_only_columns(func.count(MediaItem.id))
+                )
+                or 0
+            )
+            page = min(page, max(1, (total + page_size - 1) // page_size))
+            rows = await self._media_rows(
+                session, statement, page_size, (page - 1) * page_size
+            )
+            return rows, total, page
+
+    @staticmethod
+    async def _media_rows(
+        session: AsyncSession,
+        statement: Select[tuple[MediaItem]],
+        limit: int,
+        offset: int,
+    ) -> list[tuple[MediaItem, list[MediaAsset]]]:
+        items = (
+            await session.scalars(
+                statement
+                .order_by(MediaItem.created_at.desc(), MediaItem.id.desc())
+                .offset(offset)
+                .limit(limit)
+            )
+        ).all()
+        assets: dict[str, list[MediaAsset]] = {item.id: [] for item in items}
+        if items:
+            for asset in await session.scalars(
+                select(MediaAsset).where(MediaAsset.media_id.in_(assets.keys()))
+            ):
+                assets[asset.media_id].append(asset)
+        return [(item, assets[item.id]) for item in items]
 
     async def get_media(self, media_id: str) -> tuple[MediaItem, list[MediaAsset]]:
         async with self.database.session() as session:

@@ -2,10 +2,12 @@ import asyncio
 import logging
 import os
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from plugins.video_knowledge.backend.app.core.config import Settings
+from plugins.video_knowledge.backend.app.infrastructure.db.base import MediaItem, Source
 from plugins.video_knowledge.backend.app.integration.controller import (
     VideoKnowledgeController,
 )
@@ -28,6 +30,91 @@ from plugins.video_knowledge.backend.media_adapters.models import (
 )
 from plugins.video_knowledge.backend.worker.wiki_pipeline import WikiPipeline
 from tests.video_knowledge.wiki.test_video_sources import SAMPLES, seed
+
+
+@pytest.mark.asyncio
+async def test_desktop_media_pages_include_older_videos(tmp_path: Path) -> None:
+    runtime = ManagedVideoKnowledgeRuntime(
+        Settings(
+            _env_file=None,
+            database_url=f"sqlite+aiosqlite:///{tmp_path / 'profile' / 'app.db'}",
+            storage_root=tmp_path / "profile" / "storage",
+        ),
+        start_worker=False,
+    )
+    controller = VideoKnowledgeController(runtime)
+    try:
+        database, _ = await runtime.resources()
+        empty = await controller.dispatch("GET", "/media/page")
+        assert empty.body == {"items": [], "total": 0, "page": 1, "page_size": 50}
+        url = "https://example.com/videos"
+        async with database.session() as session, session.begin():
+            session.add(
+                Source(
+                    id="src",
+                    type="LIVE",
+                    platform="example",
+                    url=url,
+                    canonical_url=url,
+                )
+            )
+            await session.flush()
+            for i in range(101):
+                session.add(
+                    MediaItem(
+                        id=f"media_{i:03}",
+                        source_id="src",
+                        external_id=str(i),
+                        title="100%_归档" if i == 0 else str(i),
+                        author="TestAuthor" if i == 0 else None,
+                        created_at=datetime(
+                            2024 if i == 0 else 2025, 1, 15, tzinfo=UTC
+                        ),
+                        webpage_url=url,
+                    )
+                )
+        ids = []
+        for page in range(1, 4):
+            response = await controller.dispatch(
+                "GET", "/media/page", query={"page": str(page), "page_size": "50"}
+            )
+            assert response.body["total"] == 101
+            assert response.body["page"] == page
+            ids.extend(item["id"] for item in response.body["items"])
+        assert ids == [f"media_{i:03}" for i in reversed(range(101))]
+        options = await controller.dispatch("GET", "/media/filters")
+        assert options.body == {
+            "months": ["2025-01", "2024-01"],
+            "platforms": ["example"],
+        }
+        for keyword in ("testauthor", "%_", "归档"):
+            filtered = await controller.dispatch(
+                "GET",
+                "/media/page",
+                query={
+                    "keyword": keyword,
+                    "month": "2024-01",
+                    "platform": "example",
+                },
+            )
+            assert filtered.body["total"] == 1
+            assert filtered.body["items"][0]["id"] == "media_000"
+        for query in (
+            {"platform": "other"},
+            {"month": "2025-01", "keyword": "testauthor"},
+            {"keyword": "%missing"},
+        ):
+            missing = await controller.dispatch("GET", "/media/page", query=query)
+            assert missing.body["total"] == 0
+            assert missing.body["items"] == []
+        legacy = await controller.dispatch("GET", "/media")
+        assert len(legacy.body) == 100
+        await controller.dispatch("DELETE", "/media/media_000")
+        last = await controller.dispatch("GET", "/media/page", query={"page": "3"})
+        assert last.body["page"] == 2
+        assert last.body["total"] == 100
+    finally:
+        await runtime.stop()
 
 
 @pytest.mark.asyncio

@@ -34,6 +34,8 @@ from plugins.video_knowledge.backend.app.schemas.media import (
     LiveSourceUpdateRequest,
     LocalSourceIngestRequest,
     MediaDeleteRead,
+    MediaPageQuery,
+    MediaPageRead,
     MediaRead,
     ProbeRead,
     SourceIngestRequest,
@@ -418,6 +420,21 @@ class VideoKnowledgeController:
                 return self._json(
                     JobRead.from_orm_job(await operation(parts[1], actor=actor))
                 )
+        if parts == ["media", "filters"] and method == "GET":
+            return self._json(await self._media(database).media_filter_options())
+        if parts == ["media", "page"] and method == "GET":
+            params = MediaPageQuery.model_validate(query)
+            rows, total, page = await self._media(database).media_page(
+                **params.model_dump()
+            )
+            return self._json(
+                MediaPageRead(
+                    items=[MediaRead.from_orm_media(*row) for row in rows],
+                    total=total,
+                    page=page,
+                    page_size=params.page_size,
+                )
+            )
         if parts == ["media"] and method == "GET":
             media_values = await self._media(database).list_media()
             return self._json([
